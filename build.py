@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync canonical PRISM references and build allowlisted, reproducible skill archives."""
+"""Build standalone PRISM skill releases; optionally import references from Studio."""
 import argparse
 import hashlib
 import json
@@ -9,16 +9,15 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-REPO = ROOT.parent
 NAME = 'prism-service-dev'
 VERSION = '0.1.0'
 SOURCE = ROOT / NAME
-GENERATED = {
-    **{p.name: p for p in sorted((REPO / 'agent').glob('0[1-6]-*.md'))},
-    'plugins.json': REPO / 'internal/plugincatalog/plugins.json',
-    'engine-changes.md': REPO / 'docs/ENGINE-CHANGES-2026-10-11.md',
-    'engine-sync-testing.md': REPO / 'docs/testing/engine-sync.tdd.md',
-}
+REFERENCE_FILES = (
+    '01-anatomi-config.md', '02-katalog-plugin.md', '03-jq-alias.md',
+    '04-konvensi.md', '05-resep.md', '06-sumber-dan-konflik.md',
+    'plugins.json', 'engine-changes.md', 'engine-sync-testing.md',
+)
+
 AUTHORED = ['SKILL.md', 'agents/openai.yaml', 'scripts/studio_validate.py',
             'references/studio-validation.md', 'references/example-requests.md']
 
@@ -29,25 +28,30 @@ def render_reference(path):
         '../agent/', '').replace('(testing/engine-sync.tdd.md)', '(engine-sync-testing.md)')
 
 
-def sync_references(write=False):
-    if len(GENERATED) != 9:
-        raise ValueError('expected six canonical agent references plus catalog and engine audit')
-    stale = []
-    for name, original in GENERATED.items():
-        target = SOURCE / 'references' / name
-        wanted = render_reference(original)
-        if not target.exists() or target.read_text(encoding='utf-8') != wanted:
-            stale.append(name)
-            if write:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(wanted, encoding='utf-8')
-    if stale and not write:
-        raise ValueError('stale references; run build.py --sync: ' + ', '.join(stale))
+def import_references(studio_root):
+    """Explicit maintenance operation; normal build/check never accesses Studio."""
+    studio = Path(studio_root).expanduser().resolve(strict=True)
+    origins = {
+        **{name: studio / 'agent' / name for name in REFERENCE_FILES[:6]},
+        'plugins.json': studio / 'internal/plugincatalog/plugins.json',
+        'engine-changes.md': studio / 'docs/ENGINE-CHANGES-2026-10-11.md',
+        'engine-sync-testing.md': studio / 'docs/testing/engine-sync.tdd.md',
+    }
+    # Read all inputs first so a missing source cannot cause a partial import.
+    rendered = {name: render_reference(path) for name, path in origins.items()}
+    destinations = {name: SOURCE / 'references' / name for name in rendered}
+    for target in destinations.values():
+        local_chain = [target, *target.parents]
+        if (not target.resolve().is_relative_to(SOURCE.resolve()) or any(
+                part.is_symlink() for part in local_chain if part.is_relative_to(SOURCE))):
+            raise ValueError('symlink or escaped reference destination: ' + target.name)
+    for name, content in rendered.items():
+        destinations[name].write_text(content, encoding='utf-8')
 
 
 def payload():
     items = {}
-    for name in AUTHORED + ['references/' + x for x in GENERATED]:
+    for name in AUTHORED + ['references/' + x for x in REFERENCE_FILES]:
         path = SOURCE / name
         if path.is_symlink() or not path.resolve().is_relative_to(SOURCE.resolve()):
             raise ValueError('symlink or escaped skill source: ' + name)
@@ -82,15 +86,16 @@ def archive(path, root, items):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--sync', action='store_true', help='regenerate reference snapshots from repository sources')
-    ap.add_argument('--check', action='store_true', help='validate snapshots and portability without building')
+    ap.add_argument('--sync-from-studio', type=Path, help='explicitly import baseline references from an existing Studio checkout')
+    ap.add_argument('--check', action='store_true', help='validate local package files and portability without building')
     ap.add_argument('--output', type=Path, default=ROOT / 'dist')
     args = ap.parse_args(argv)
     try:
-        sync_references(args.sync)
+        if args.sync_from_studio:
+            import_references(args.sync_from_studio)
         items = payload()
         if args.check:
-            print('Skill references and package links are current.')
+            print('Standalone skill files and package links are valid.')
             return 0
         args.output.mkdir(parents=True, exist_ok=True)
         skill_zip = args.output / (NAME + '-' + VERSION + '.zip')
