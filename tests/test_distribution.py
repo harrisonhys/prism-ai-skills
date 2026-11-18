@@ -194,5 +194,39 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual(len(list((isolated/'dist').glob('*.zip'))),2)
 
 
+    def test_reference_import_never_writes_through_destination_symlink(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            isolated = root/'standalone'
+            isolated.mkdir()
+            for name in ('build.py','install.py','README.md'):
+                shutil.copy2(ROOT/name,isolated/name)
+            shutil.copytree(ROOT/'prism-service-dev',isolated/'prism-service-dev',
+                            ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+            studio_root = root/'studio'
+            refs = ROOT/'prism-service-dev/references'
+            for path in refs.glob('0[1-6]-*.md'):
+                dest = studio_root/'agent'/path.name
+                dest.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(path,dest)
+            for name,dest in {
+                'plugins.json':'internal/plugincatalog/plugins.json',
+                'engine-changes.md':'docs/ENGINE-CHANGES-2026-10-11.md',
+                'engine-sync-testing.md':'docs/testing/engine-sync.tdd.md',
+            }.items():
+                target = studio_root/dest
+                target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(refs/name,target)
+            outside = root/'outside.txt'
+            outside.write_text('keep outside unchanged')
+            target = isolated/'prism-service-dev/references/01-anatomi-config.md'
+            target.unlink()
+            target.symlink_to(outside)
+            result = cli(isolated/'build.py','--sync-from-studio',studio_root,'--check')
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(outside.read_text(),'keep outside unchanged')
+
+
 if __name__ == '__main__':
     unittest.main()
