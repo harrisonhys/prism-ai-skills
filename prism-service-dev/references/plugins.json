@@ -1,0 +1,481 @@
+{
+  "engineVersionTested": "rc/v1.1.0 @ 7c6f08561991f033fe7d4052e1167f7769d1b397 (16 November 2026); audit source 18 November 2026",
+  "plugins": [
+    {
+      "type": "logging",
+      "phase": "middleware",
+      "summary": "Catat request dan response ke log sistem, asinkron lewat channel.",
+      "whenToUse": "Hampir selalu dipasang di x-middlewares setiap operation.",
+      "fields": [
+        {
+          "key": "sampleRate",
+          "label": "Sample rate",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "notes": "sampleRate bertipe STRING (mis. \"10\" = log 1 dari 10 request). LOG_FORCE_LOGGING=true memaksa semua request ter-log.",
+      "onFailure": "run"
+    },
+    {
+      "type": "rate_limit",
+      "phase": "middleware",
+      "summary": "Batasi request per detik per endpoint.",
+      "whenToUse": "Endpoint payment atau bertrafik tinggi, mengikuti pola endpoint sejenis.",
+      "fields": [
+        {
+          "key": "rps",
+          "label": "Request per second",
+          "type": "number",
+          "required": true
+        }
+      ],
+      "notes": "BELUM BERFUNGSI di engine ini -- Execute() tidak membatasi apa pun (stub). rps WAJIB angka JSON, bukan string: engine membacanya lewat type assertion tanpa penjaga sehingga nilai string membuat engine panik saat memuat config.",
+      "onFailure": "run"
+    },
+    {
+      "type": "validate_request",
+      "phase": "pre",
+      "summary": "Tolak request masuk yang tidak memenuhi syarat, sebelum apa pun dikirim ke backend.",
+      "whenToUse": "Validasi jam layanan, field wajib, atau aturan bisnis lain di sisi masuk.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        }
+      ],
+      "jqVars": [
+        "$header",
+        "$requestraw"
+      ],
+      "notes": "Semantiknya terbalik dari dugaan umum: jq menghasilkan null = LOLOS; menghasilkan nilai lain = nilai itu jadi response ke pemanggil (HTTP 200), FAILURE menyala, sisa pipeline dilewati.",
+      "onFailure": "skip"
+    },
+    {
+      "type": "collection_log_validate",
+      "phase": "pre",
+      "summary": "Validasi transaksi ke trace service sebelum payment diproses (cek duplikat/idempotency).",
+      "whenToUse": "Langkah pertama endpoint payment collection.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        },
+        {
+          "key": "execution_criteria",
+          "label": "Kriteria eksekusi",
+          "type": "jq-object",
+          "required": false
+        }
+      ],
+      "requiresAliases": [
+        "url_switching_trace_validation",
+        "auth_switching_trace"
+      ],
+      "onFailure": "skip",
+      "callsExternalService": true,
+      "notes": " execution_criteria {jq} opsional: null/string kosong/tanpa output melewati step; false tetap menjalankan. $custom_context hanya tersedia di execution_criteria.jq, bukan jq utama. Input validate adalah body request; inquiry/payment objek snapshot request/response + custom_context + x_request_id. execution_criteria memiliki form jq tersendiri di Studio.",
+      "jqScopes": {
+        "execution_criteria.jq": [
+          "$custom_context"
+        ]
+      }
+    },
+    {
+      "type": "transform_request_body",
+      "phase": "pre",
+      "summary": "Susun body yang dikirim ke backend dari body request masuk.",
+      "whenToUse": "Hampir semua endpoint -- ini tempat pemetaan nama field pemanggil ke nama field backend.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        }
+      ],
+      "jqVars": [
+        "$query",
+        "$custom_context",
+        "$requestraw",
+        "$header",
+        "$x_request_id"
+      ],
+      "onFailure": "skip"
+    },
+    {
+      "type": "transform_request_header",
+      "phase": "pre",
+      "summary": "Susun header yang dikirim ke backend.",
+      "whenToUse": "Saat backend butuh Authorization atau header khusus.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        }
+      ],
+      "jqVars": [
+        "$custom_context",
+        "$header",
+        "$request"
+      ],
+      "notes": "Input . adalah objek kosong {}. Variabel $custom_context, $header, dan $request tersedia; $request adalah body saat step dijalankan. Header dengan key sama ditimpa.",
+      "onFailure": "skip"
+    },
+    {
+      "type": "http_call_pre",
+      "phase": "pre",
+      "summary": "Panggil service lain sebelum panggilan utama, mis. ambil token.",
+      "whenToUse": "Pre-auth, lookup token, atau fetch data pendukung untuk transform berikutnya.",
+      "fields": [
+        {
+          "key": "url",
+          "label": "URL",
+          "type": "url",
+          "required": true
+        },
+        {
+          "key": "method",
+          "label": "Method",
+          "type": "string",
+          "required": false
+        },
+        {
+          "key": "conditional_evaluation",
+          "label": "Routing bersyarat (urutan menentukan prioritas)",
+          "type": "conditional-routes",
+          "required": false
+        }
+      ],
+      "notes": "conditional_evaluation [{jq,url,method}] memilih aturan pertama yang menghasilkan selain null/string kosong (false tetap cocok). Routing memiliki form terstruktur. header {jq}, body {jq}, failure_evaluation {jq,timeout}, dan set_custom_context {jq} diisi lewat Field tambahan (JSON). Scope variabel berbeda per field; lihat agent/02-katalog-plugin.md. Tidak ada jqVars global untuk plugin ini; jqScopes menentukan scope setiap field.",
+      "produces": [
+        "$custom_context"
+      ],
+      "onFailure": "skip",
+      "jqScopes": {
+        "url": [
+          "$query",
+          "$custom_context",
+          "$requestraw"
+        ],
+        "failure_evaluation.jq": [],
+        "conditional_evaluation[].jq": [],
+        "header.jq": [
+          "$custom_context",
+          "$header",
+          "$request"
+        ],
+        "body.jq": [
+          "$query",
+          "$custom_context",
+          "$requestraw",
+          "$header"
+        ],
+        "set_custom_context.jq": []
+      }
+    },
+    {
+      "type": "http_call",
+      "phase": "main",
+      "summary": "Panggilan utama ke backend service.",
+      "whenToUse": "Setiap endpoint yang meneruskan ke native microservice.",
+      "fields": [
+        {
+          "key": "url",
+          "label": "URL",
+          "type": "url",
+          "required": true
+        },
+        {
+          "key": "method",
+          "label": "Method",
+          "type": "string",
+          "required": false
+        },
+        {
+          "key": "conditional_evaluation",
+          "label": "Routing bersyarat (urutan menentukan prioritas)",
+          "type": "conditional-routes",
+          "required": false
+        }
+      ],
+      "jqVars": [
+        "$query",
+        "$custom_context",
+        "$requestraw"
+      ],
+      "notes": "url selalu $alias + path, tidak pernah host literal; mengenal juga $x_native_host (dari header X-Native-Host). conditional_evaluation [{jq,url,method}] memiliki form terstruktur; failure_evaluation {jq,timeout} diisi lewat Field tambahan (JSON). timeout kosong jatuh ke REST_TIMEOUT (default 45000 ms). Satu-satunya plugin fase main.",
+      "onFailure": "skip",
+      "jqScopes": {
+        "url": [
+          "$query",
+          "$custom_context",
+          "$requestraw"
+        ],
+        "failure_evaluation.jq": [],
+        "conditional_evaluation[].jq": []
+      }
+    },
+    {
+      "type": "transform_response_body",
+      "phase": "post",
+      "summary": "Susun response ke pemanggil dari response backend.",
+      "whenToUse": "Saat bentuk response backend berbeda dari kontrak yang dijanjikan ke pemanggil.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        }
+      ],
+      "notes": "Input . adalah body response saat ini; $request adalah body request saat step berjalan, bukan jaminan body asli. .request/.response_native bukan field konteks otomatis. Skip saat FAILURE=true.",
+      "onFailure": "skip",
+      "jqVars": [
+        "$custom_context",
+        "$header",
+        "$request",
+        "$x_request_id"
+      ]
+    },
+    {
+      "type": "transform_response_status",
+      "phase": "post",
+      "summary": "Ubah HTTP status code response.",
+      "whenToUse": "Normalisasi status backend, mis. 201 jadi 200.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        }
+      ],
+      "notes": "Input `.` adalah status code sebagai ANGKA, bukan body.",
+      "onFailure": "skip"
+    },
+    {
+      "type": "failure_handler",
+      "phase": "post",
+      "summary": "Petakan body response saat jalur gagal jadi bentuk error standar.",
+      "whenToUse": "Biasanya sekali di x-base-pipelines supaya berlaku untuk semua operation di file itu.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        }
+      ],
+      "jqVars": [
+        "$request",
+        "$custom_context",
+        "$x_request_id"
+      ],
+      "notes": "Salah satu dari sedikit plugin yang TETAP berjalan saat FAILURE menyala.",
+      "onFailure": "run"
+    },
+    {
+      "type": "failure_handler_status",
+      "phase": "post",
+      "summary": "Petakan HTTP status code saat jalur gagal.",
+      "whenToUse": "Saat status code error perlu dinormalkan terpisah dari body-nya.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        }
+      ],
+      "notes": "Tetap berjalan saat FAILURE menyala.",
+      "onFailure": "run"
+    },
+    {
+      "type": "collection_log_inquiry",
+      "phase": "post",
+      "summary": "Catat transaksi inquiry ke trace service.",
+      "whenToUse": "Langkah terakhir endpoint inquiry collection.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        },
+        {
+          "key": "execution_criteria",
+          "label": "Kriteria eksekusi",
+          "type": "jq-object",
+          "required": false
+        }
+      ],
+      "notes": "Input `.` adalah objek gabungan: .request, .response, .request_native, .response_native. execution_criteria {jq} opsional: null/string kosong/tanpa output melewati step; false tetap menjalankan. $custom_context hanya tersedia di execution_criteria.jq, bukan jq utama. Input validate adalah body request; inquiry/payment objek snapshot request/response + custom_context + x_request_id. execution_criteria memiliki form jq tersendiri di Studio.",
+      "requiresAliases": [
+        "url_switching_trace",
+        "auth_switching_trace"
+      ],
+      "onFailure": "skip",
+      "callsExternalService": true,
+      "jqScopes": {
+        "execution_criteria.jq": [
+          "$custom_context"
+        ]
+      }
+    },
+    {
+      "type": "collection_log_payment",
+      "phase": "post",
+      "summary": "Catat transaksi payment ke trace service.",
+      "whenToUse": "Langkah terakhir endpoint payment collection.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        },
+        {
+          "key": "run_on_failure",
+          "label": "Catat walau gagal",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "key": "execution_criteria",
+          "label": "Kriteria eksekusi",
+          "type": "jq-object",
+          "required": false
+        }
+      ],
+      "notes": "Input `.` sama dengan collection_log_inquiry. run_on_failure=true membuatnya tetap mencatat saat FAILURE menyala -- satu-satunya plugin yang membaca field ini. execution_criteria {jq} opsional: null/string kosong/tanpa output melewati step; false tetap menjalankan. $custom_context hanya tersedia di execution_criteria.jq, bukan jq utama. Input validate adalah body request; inquiry/payment objek snapshot request/response + custom_context + x_request_id. execution_criteria memiliki form jq tersendiri di Studio.",
+      "requiresAliases": [
+        "url_switching_trace",
+        "auth_switching_trace"
+      ],
+      "onFailure": "depends",
+      "callsExternalService": true,
+      "jqScopes": {
+        "execution_criteria.jq": [
+          "$custom_context"
+        ]
+      }
+    },
+    {
+      "type": "set_custom_context_pre",
+      "phase": "pre",
+      "summary": "Isi custom context tanpa panggilan HTTP pada fase pre.",
+      "whenToUse": "Simpan data untuk step berikutnya tanpa mengubah body.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        }
+      ],
+      "jqVars": [
+        "$request",
+        "$response",
+        "$query",
+        "$custom_context",
+        "$requestraw",
+        "$header",
+        "$x_request_id"
+      ],
+      "produces": [
+        "$custom_context"
+      ],
+      "notes": "Input . adalah body request (pre) atau response (post) saat ini. Hasil digabung dengan context lama; nilai lama menang saat key bertabrakan. Tidak mengubah body. Skip saat FAILURE=true.",
+      "onFailure": "skip"
+    },
+    {
+      "type": "set_custom_context_post",
+      "phase": "post",
+      "summary": "Isi custom context tanpa panggilan HTTP pada fase post.",
+      "whenToUse": "Simpan data untuk step berikutnya tanpa mengubah body.",
+      "fields": [
+        {
+          "key": "jq",
+          "label": "jq expression",
+          "type": "jq",
+          "required": true
+        }
+      ],
+      "jqVars": [
+        "$request",
+        "$response",
+        "$query",
+        "$custom_context",
+        "$requestraw",
+        "$header",
+        "$x_request_id"
+      ],
+      "produces": [
+        "$custom_context"
+      ],
+      "notes": "Input . adalah body request (pre) atau response (post) saat ini. Hasil digabung dengan context lama; nilai lama menang saat key bertabrakan. Tidak mengubah body. Skip saat FAILURE=true.",
+      "onFailure": "skip"
+    },
+    {
+      "type": "validate_json_schema",
+      "phase": "pre",
+      "summary": "Validasi body request memakai JSON Schema dari parameters operation.",
+      "whenToUse": "Validasi schema eksplisit sebelum validasi bisnis atau transform.",
+      "notes": "Tidak memiliki field jq. validate_request tidak lagi menjalankan validasi schema. Tanpa validator di konteks, step tidak memvalidasi.",
+      "onFailure": "skip"
+    },
+    {
+      "type": "http_call_post",
+      "phase": "post",
+      "summary": "Panggil service tambahan setelah panggilan utama.",
+      "whenToUse": "Post hook yang mengisi custom context.",
+      "fields": [
+        {
+          "key": "url",
+          "label": "URL",
+          "type": "url",
+          "required": true
+        },
+        {
+          "key": "method",
+          "label": "Method",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "produces": [
+        "$custom_context"
+      ],
+      "notes": "header {jq}, body {jq}, failure_evaluation {jq,timeout}, set_custom_context {jq} lewat Field tambahan (JSON). body.jq juga mendukung $response. Tidak memuat conditional_evaluation di constructor versi ini. Scope jq per field, lihat agent/02-katalog-plugin.md. Skip saat FAILURE=true lewat delegasi HTTPCallPre.Execute.",
+      "onFailure": "skip",
+      "jqScopes": {
+        "url": [
+          "$query",
+          "$custom_context",
+          "$requestraw"
+        ],
+        "failure_evaluation.jq": [],
+        "header.jq": [
+          "$custom_context",
+          "$header",
+          "$request"
+        ],
+        "body.jq": [
+          "$query",
+          "$custom_context",
+          "$requestraw",
+          "$header",
+          "$response"
+        ],
+        "set_custom_context.jq": []
+      }
+    }
+  ]
+}

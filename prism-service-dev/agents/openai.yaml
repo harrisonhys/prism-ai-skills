@@ -1,0 +1,4 @@
+interface:
+  display_name: "PRISM Service Developer"
+  short_description: "Develop config PRISM dan validasi dengan Studio"
+  default_prompt: "Gunakan $prism-service-dev untuk mengembangkan config service PRISM dan memvalidasinya dengan Prism Studio."
