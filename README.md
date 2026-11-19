@@ -148,27 +148,3 @@ Import memperbarui sembilan referensi domain/audit yang diketahui. Review
 untuk instalasi atau build normal. Metadata `release.json` pada ZIP
 mencatat versi, baseline engine, dan checksum file. Baseline bukan bukti
 versi engine production.
-
-## Mempublikasikan repository Git
-
-Project ini dapat digunakan pada GitHub, GitLab, atau server Git internal.
-Untuk repository lokal yang sudah memiliki commit:
-
-```sh
-git remote add origin URL_REPOSITORY_ANDA
-git push -u origin main
-```
-
-Ganti `URL_REPOSITORY_ANDA` dengan URL remote milik tim. Perintah ini hanya
-petunjuk; installer dan builder tidak melakukan push atau publikasi.
-Gunakan akses repository sesuai kebutuhan tim; paket awal mempertahankan
-referensi internal PRISM dan tidak menetapkan lisensi open-source.
-
-## Acuan format assistant
-
-Lokasi dan format diperiksa pada **18 November 2026** melalui dokumentasi
-resmi: [Claude Code skills](https://code.claude.com/docs/en/skills),
-[Codex skills](https://learn.chatgpt.com/docs/build-skills), dan
-[Kiro Agent Skills](https://kiro.dev/docs/skills/). Dukungan format/folder
-bukan bukti pengujian aktivasi di tiap produk. Bukti pemisahan repository, pengujian, dan batas validasi dicatat di
-`docs/verification.md` pada source repo.
