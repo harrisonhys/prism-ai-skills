@@ -63,7 +63,9 @@ biasanya disertai kontrak backend atau contoh cURL.
 5. **Tulis jq-nya bertahap**, uji satu per satu di jq playground:
    pemetaan request dulu, lalu header, lalu pemetaan response.
 6. **Tawarkan file `.http`** untuk endpoint baru itu, di folder yang cocok
-   supaya muncul sebagai Contoh Request.
+   supaya muncul sebagai Contoh Request. Satu file berisi satu request saja;
+   varian konven dan syariah dibuat sebagai dua file terpisah
+   (aturan di `04-konvensi.md`).
 7. Verifikasi.
 
 ---

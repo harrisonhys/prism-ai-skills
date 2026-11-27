@@ -116,6 +116,24 @@ itu untuk memunculkan panel **Contoh Request** pada config tersebut. Endpoint
 baru sebaiknya dibarengi file `.http` di folder yang cocok, supaya endpoint
 itu bisa dijalankan ulang oleh siapa pun tanpa mengetik payload manual.
 
+## File `.http` (HTTP client): satu endpoint per file
+
+Prism Studio membaca file `.http` sebagai satu request per file. File yang
+berisi lebih dari satu request (dipisah `###`) tidak terbaca dengan benar
+oleh Studio, sehingga Contoh Request tidak muncul atau salah.
+
+- **Satu file `.http` = satu request = satu endpoint.** Jangan menaruh dua
+  request atau lebih dalam satu file, juga tidak untuk varian yang
+  berpasangan.
+- **Varian konvensional dan syariah dipisah menjadi dua file**, masing-masing
+  satu request. Contoh: `inquiry_konven.http` dan `inquiry_syariah.http`.
+- Nama file: `<operasi>[_<varian>].http` dalam `snake_case`, diletakkan di
+  folder `http/<slug config>/` (lihat tabel Penamaan).
+- Jangan memakai pemisah `###` di dalam file. Komentar penjelas cukup di
+  baris `#` sebelum request.
+- Bila endpoint baru butuh beberapa contoh (sukses, gagal, konven, syariah),
+  buat satu file per contoh, bukan menggabungkannya.
+
 ## Kebiasaan yang diharapkan reviewer
 
 - **Satu endpoint = satu perubahan.** Jangan merapikan format seluruh file

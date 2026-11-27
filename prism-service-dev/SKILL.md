@@ -45,6 +45,34 @@ menjelaskan batas dokumentasi; baseline bukan bukti engine yang di-deploy.
   tersedia. Kompilasi Studio yang menentukan kecocokan draft dengan engine
   lokal; hasil itu belum membuktikan kesesuaian engine production.
 
+## Aturan file `.http`
+
+Satu file `.http` hanya boleh berisi satu request (satu endpoint). Studio
+tidak dapat membaca file dengan banyak request. Varian konvensional dan
+syariah ditulis sebagai dua file terpisah (mis. `inquiry_konven.http`,
+`inquiry_syariah.http`), tanpa pemisah `###`. Detail di
+[konvensi tim](references/04-konvensi.md).
+
+## Jalur cepat: endpoint sederhana
+
+Untuk endpoint inquiry/passthrough dengan kontrak jelas, jangan membaca
+semua referensi. Cukup: (1) baca satu endpoint tetangga di config yang
+sama, (2) tulis draft, (3) jalankan `compile`, satu `mock` sukses dan satu
+`mock` gagal dengan fixture dari kontrak. `dry-run` opsional. Rencana
+cukup satu kalimat; tulis kandidat langsung bila kontrak sudah lengkap.
+Path pada `--path` harus memakai `basePath` config (mis.
+`/restswitching/customer/inquiry`); bila hasil `ok:false` tanpa detail,
+periksa path ini dulu. Bila hanya satu hal yang belum jelas (mis. path
+backend), tanyakan satu pertanyaan itu, jangan daftar panjang.
+`--expect-request` cukup `method` dan `body`; URL hasil alias sulit ditebak.
+`mock --expect-failure` wajib disertai `--expect-response`. Beri `--url`
+sebagai dua argumen terpisah (`--url http://127.0.0.1:8080`), bukan variabel
+shell tanpa kutip.
+
+Jika pesan user di luar pekerjaan config PRISM atau tidak jelas, jawab
+satu-dua kalimat lalu tanyakan kontrak/endpoint yang dimaksud. Jangan
+mulai mengubah file sebelum tujuan dan kontraknya terang.
+
 ## Implementasi dan validasi
 
 Rancang urutan step serta kontrak masuk/keluar. Simpan kandidat sebagai
